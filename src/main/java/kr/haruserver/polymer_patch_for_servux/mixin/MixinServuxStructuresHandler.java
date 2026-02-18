@@ -29,9 +29,11 @@ public class MixinServuxStructuresHandler
     private <P extends IServerPayloadData> void beforeEncode(ServerPlayerEntity player, ServuxStructuresPacket packet, CallbackInfo ci)
     {
         if (!NBT_POLYMER_CONVERSION_TARGETS.contains(packet.getType())) return;
-
         NbtCompound tag = packet.getCompound();
-        if (tag == null) return;
-        tag.putBoolean("_polymer_patch_for_servux_", true);
+        if (tag != null) {
+            // 중복 처리 방지를 위해 이미 플래그가 있다면 무시
+            if (tag.contains("_polymer_patch_for_servux_")) return;
+            tag.putBoolean("_polymer_patch_for_servux_", true);
+        }
     }
 }

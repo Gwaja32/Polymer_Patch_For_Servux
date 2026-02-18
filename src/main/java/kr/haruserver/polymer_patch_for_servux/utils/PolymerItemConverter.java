@@ -1,121 +1,90 @@
 package kr.haruserver.polymer_patch_for_servux.utils;
 
-import com.mojang.serialization.DataResult;
-import eu.pb4.polymer.core.api.item.PolymerItem;
-import eu.pb4.polymer.core.api.item.PolymerItemUtils;
-import net.minecraft.component.ComponentType;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
 import net.minecraft.nbt.NbtList;
-import net.minecraft.nbt.NbtOps;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
-import xyz.nucleoid.packettweaker.PacketContext;
 import java.util.ArrayList;
-import java.util.Deque;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedDeque;
-import java.util.concurrent.ConcurrentMap;
 
 public final class PolymerItemConverter {
-    private static final int MAX_CACHE = 10000;
-    private static final ConcurrentMap<String, NbtCompound> cache = new ConcurrentHashMap<>();
-    private static final Deque<String> lru = new ConcurrentLinkedDeque<>();
-    private static final Object lruLock = new Object();
+    // 최대 5,000개의 아이템 변환 결과 캐싱 (서버 메모리 상황에 따라 조절 가능)
+    private static final Map<String, NbtCompound> CONVERSION_CACHE = new ConcurrentHashMap<>();
+    private static final int MAX_CACHE_SIZE = 5000;
 
+    public static void walkAndConvert(NbtElement element) {
+        if (element instanceof NbtCompound compound) {
+            if (compound.contains("id")) {
+                String id = String.valueOf(compound.getString("id"));
 
-    private PolymerItemConverter() {}
+                // Optional wrapper 제거 (안전장치)
+                if (id.startsWith("Optional[")) {
+                    id = id.substring(9, id.length() - 1);
+                }
 
-    public static NbtCompound convertCompound(NbtCompound original)
-    {
-        if (original == null || original.isEmpty()) return original;
-        NbtCompound copy = original.copy();
-        walkAndConvert(copy);
-        return copy;
-    }
-
-    private static void walkAndConvert(NbtElement element)
-    {
-        if (element instanceof NbtCompound compound)
-        {
-            if (compound.contains("id") && compound.contains("count"))
-            {
-                String itemId = compound.getString("id", "");
-                if (!itemId.isEmpty() && !isVanilla(itemId))
-                {
-                    NbtCompound converted = cache.get(itemId);
-                    if (converted == null)
-                    {
-                        try
-                        {
-                            callPolymerConvert(compound, itemId);
-                        }
-                        catch (Exception ignored) {} //Throwable ignored
-                    } else
-                    {
-                        for (String _key : converted.getKeys()) {
-                            NbtElement _element = converted.get(_key);
-                            if (_element != null) {
-                                compound.put(_key, _element.copy());
-                            }
-                        }
-                    }
+                if (!id.startsWith("minecraft:")) {
+                    applyConvertedNbt(compound, id);
                     return;
                 }
             }
 
-            for (String k : new ArrayList<>(compound.getKeys()))
-            {
-                NbtElement child = compound.get(k);
-                walkAndConvert(child);
+            for (String key : new ArrayList<>(compound.getKeys())) {
+                walkAndConvert(compound.get(key));
             }
-        }
-        else if (element instanceof NbtList list)
-        {
+        } else if (element instanceof NbtList list) {
             for (NbtElement child : list) {
                 walkAndConvert(child);
             }
         }
     }
 
-    private static void callPolymerConvert(NbtCompound itemNbt, String mapKey)
-    {
-        ItemStack originalStack = new ItemStack(Registries.ITEM.get(Identifier.of(itemNbt.getString("id").orElseThrow())));
-        NbtCompound polymerNbt = NbtCodecEncoder.encodeFilamentStackSelectively(originalStack);
+    private static void applyConvertedNbt(NbtCompound itemNbt, String originalId) {
+        // 1. 캐시 확인
+        NbtCompound cached = CONVERSION_CACHE.get(originalId);
 
-        NbtCompound cacheCompound = new NbtCompound();
-        for (String key : polymerNbt.getKeys()) {
-            NbtElement element = polymerNbt.get(key);
-            if (element != null) {
-                if (!key.equals("count")) {
-                    itemNbt.put(key, element.copy());
-                    cacheCompound.put(key, element.copy());
-                }
-            }
+        if (cached != null) {
+            replaceNbtData(itemNbt, cached);
+            return;
         }
-        putCache(mapKey, cacheCompound.copy());
+
+        // 2. 캐시 없으면 변환 진행
+        try {
+            ItemStack originalStack = new ItemStack(Registries.ITEM.get(Identifier.of(originalId)));
+            NbtCompound safeNbt = NbtCodecEncoder.encodeFilamentStackSelectively(originalStack);
+
+            // 3. 결과 캐싱 (Count와 Slot 제외한 순수 아이템 데이터만)
+            NbtCompound toCache = safeNbt.copy();
+            toCache.remove("count");
+            toCache.remove("Slot");
+
+            // 캐시 크기 관리
+            if (CONVERSION_CACHE.size() >= MAX_CACHE_SIZE) {
+                CONVERSION_CACHE.clear(); // 간단하게 비우거나 LRU 로직 추가 가능
+            }
+            CONVERSION_CACHE.put(originalId, toCache);
+
+            replaceNbtData(itemNbt, safeNbt);
+        } catch (Exception e) {
+            // 실패 시 최소한의 바닐라 아이템으로 강제 고정
+            itemNbt.putString("id", "minecraft:barrier");
+        }
     }
 
-    private static boolean isVanilla(String itemId)
-    {
-        return itemId.startsWith("minecraft:");
-    }
+    private static void replaceNbtData(NbtCompound target, NbtCompound source) {
+        NbtElement slot = target.get("Slot");
+        NbtElement count = target.get("count");
+        if (count == null) count = target.get("Count");
 
-    private static void putCache(String key, NbtCompound value)
-    {
-        if (cache.size() > MAX_CACHE)
-        {
-            synchronized (lruLock)
-            {
-                String oldest = lru.pollFirst();
-                if (oldest != null) cache.remove(oldest);
-            }
+        target.getKeys().clear();
+        for (String key : source.getKeys()) {
+            target.put(key, source.get(key).copy());
         }
-        cache.put(key, value);
-        synchronized (lruLock)
-        {
-            lru.offerLast(key);
-        }
+
+        // 개수와 슬롯 정보 복구
+        if (slot != null) target.put("Slot", slot);
+        if (count != null) target.put(count instanceof net.minecraft.nbt.NbtByte ? "Count" : "count", count);
     }
 }
