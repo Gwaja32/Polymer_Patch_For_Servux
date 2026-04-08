@@ -1,22 +1,22 @@
 package kr.haruserver.polymer_patch_for_servux.utils;
 
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
 
 public final class PolymerItemConverter {
     // 최대 5,000개의 아이템 변환 결과 캐싱 (서버 메모리 상황에 따라 조절 가능)
-    private static final Map<String, NbtCompound> CONVERSION_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, CompoundTag> CONVERSION_CACHE = new ConcurrentHashMap<>();
     private static final int MAX_CACHE_SIZE = 5000;
 
-    public static void walkAndConvert(NbtElement element) {
-        if (element instanceof NbtCompound compound) {
+    public static void walkAndConvert(Tag element) {
+        if (element instanceof CompoundTag compound) {
             if (compound.contains("id")) {
                 String id = String.valueOf(compound.getString("id"));
 
@@ -31,19 +31,19 @@ public final class PolymerItemConverter {
                 }
             }
 
-            for (String key : new ArrayList<>(compound.getKeys())) {
+            for (String key : new ArrayList<>(compound.keySet())) {
                 walkAndConvert(compound.get(key));
             }
-        } else if (element instanceof NbtList list) {
-            for (NbtElement child : list) {
+        } else if (element instanceof ListTag list) {
+            for (Tag child : list) {
                 walkAndConvert(child);
             }
         }
     }
 
-    private static void applyConvertedNbt(NbtCompound itemNbt, String originalId) {
+    private static void applyConvertedNbt(CompoundTag itemNbt, String originalId) {
         // 1. 캐시 확인
-        NbtCompound cached = CONVERSION_CACHE.get(originalId);
+        CompoundTag cached = CONVERSION_CACHE.get(originalId);
 
         if (cached != null) {
             replaceNbtData(itemNbt, cached);
@@ -52,11 +52,11 @@ public final class PolymerItemConverter {
 
         // 2. 캐시 없으면 변환 진행
         try {
-            ItemStack originalStack = new ItemStack(Registries.ITEM.get(Identifier.of(originalId)));
-            NbtCompound safeNbt = NbtCodecEncoder.encodeFilamentStackSelectively(originalStack);
+            ItemStack originalStack = new ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse(originalId)));
+            CompoundTag safeNbt = NbtCodecEncoder.encodeFilamentStackSelectively(originalStack);
 
             // 3. 결과 캐싱 (Count와 Slot 제외한 순수 아이템 데이터만)
-            NbtCompound toCache = safeNbt.copy();
+            CompoundTag toCache = safeNbt.copy();
             toCache.remove("count");
             toCache.remove("Slot");
 
@@ -73,18 +73,18 @@ public final class PolymerItemConverter {
         }
     }
 
-    private static void replaceNbtData(NbtCompound target, NbtCompound source) {
-        NbtElement slot = target.get("Slot");
-        NbtElement count = target.get("count");
+    private static void replaceNbtData(CompoundTag target, CompoundTag source) {
+        Tag slot = target.get("Slot");
+        Tag count = target.get("count");
         if (count == null) count = target.get("Count");
 
-        target.getKeys().clear();
-        for (String key : source.getKeys()) {
+        target.keySet().clear();
+        for (String key : source.keySet()) {
             target.put(key, source.get(key).copy());
         }
 
         // 개수와 슬롯 정보 복구
         if (slot != null) target.put("Slot", slot);
-        if (count != null) target.put(count instanceof net.minecraft.nbt.NbtByte ? "Count" : "count", count);
+        if (count != null) target.put(count instanceof net.minecraft.nbt.ByteTag ? "Count" : "count", count);
     }
 }

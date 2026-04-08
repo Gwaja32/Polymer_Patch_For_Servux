@@ -4,8 +4,6 @@ import fi.dy.masa.servux.network.IServerPayloadData;
 import fi.dy.masa.servux.network.packet.ServuxTweaksHandler;
 import fi.dy.masa.servux.network.packet.ServuxTweaksPacket;
 import fi.dy.masa.servux.network.packet.ServuxTweaksPacket.Type;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.server.network.ServerPlayerEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -13,6 +11,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.Set;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerPlayer;
 
 @Mixin(ServuxTweaksHandler.class)
 public abstract class MixinServuxTweaksHandler
@@ -27,11 +27,11 @@ public abstract class MixinServuxTweaksHandler
     );
 
     @Inject(method = "encodeServerData", at = @At("HEAD"))
-    private <P extends IServerPayloadData> void beforeEncode(ServerPlayerEntity player, P data, CallbackInfo ci) {
+    private <P extends IServerPayloadData> void beforeEncode(ServerPlayer player, P data, CallbackInfo ci) {
         if (!(data instanceof ServuxTweaksPacket packet)) return;
         if (!NBT_POLYMER_CONVERSION_TARGETS.contains(packet.getType())) return;
 
-        NbtCompound tag = packet.getCompound();
+        CompoundTag tag = packet.getCompound();
         if (tag != null) {
             // 중복 처리 방지를 위해 이미 플래그가 있다면 무시
             if (tag.contains("_polymer_patch_for_servux_")) return;
