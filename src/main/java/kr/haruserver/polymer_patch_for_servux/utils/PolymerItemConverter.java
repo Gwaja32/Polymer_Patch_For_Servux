@@ -8,6 +8,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 
 public final class PolymerItemConverter {
@@ -15,7 +16,7 @@ public final class PolymerItemConverter {
     private static final Map<String, CompoundTag> CONVERSION_CACHE = new ConcurrentHashMap<>();
     private static final int MAX_CACHE_SIZE = 5000;
 
-    public static void walkAndConvert(Tag element) {
+    public static void walkAndConvert(Tag element, ServerPlayer player) {
         if (element instanceof CompoundTag compound) {
             if (compound.contains("id")) {
                 String id = String.valueOf(compound.getString("id"));
@@ -26,22 +27,22 @@ public final class PolymerItemConverter {
                 }
 
                 if (!id.startsWith("minecraft:")) {
-                    applyConvertedNbt(compound, id);
+                    applyConvertedNbt(compound, id, player);
                     return;
                 }
             }
 
             for (String key : new ArrayList<>(compound.keySet())) {
-                walkAndConvert(compound.get(key));
+                walkAndConvert(compound.get(key), player);
             }
         } else if (element instanceof ListTag list) {
             for (Tag child : list) {
-                walkAndConvert(child);
+                walkAndConvert(child, player);
             }
         }
     }
 
-    private static void applyConvertedNbt(CompoundTag itemNbt, String originalId) {
+    private static void applyConvertedNbt(CompoundTag itemNbt, String originalId, ServerPlayer player) {
         // 1. 캐시 확인
         CompoundTag cached = CONVERSION_CACHE.get(originalId);
 
@@ -53,7 +54,7 @@ public final class PolymerItemConverter {
         // 2. 캐시 없으면 변환 진행
         try {
             ItemStack originalStack = new ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse(originalId)));
-            CompoundTag safeNbt = NbtCodecEncoder.encodeFilamentStackSelectively(originalStack);
+            CompoundTag safeNbt = NbtCodecEncoder.encodeFilamentStackSelectively(originalStack, player);
 
             // 3. 결과 캐싱 (Count와 Slot 제외한 순수 아이템 데이터만)
             CompoundTag toCache = safeNbt.copy();
@@ -68,6 +69,9 @@ public final class PolymerItemConverter {
 
             replaceNbtData(itemNbt, safeNbt);
         } catch (Exception e) {
+            System.err.println("[PolymerPatch Debug] Failed to convert item: " + originalId);
+            e.printStackTrace();
+
             // 실패 시 최소한의 바닐라 아이템으로 강제 고정
             itemNbt.putString("id", "minecraft:barrier");
         }

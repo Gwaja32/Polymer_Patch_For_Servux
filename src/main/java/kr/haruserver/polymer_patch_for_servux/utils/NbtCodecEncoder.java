@@ -12,11 +12,10 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import com.mojang.datafixers.util.Pair;
 
-import java.util.stream.Stream;
 
 public class NbtCodecEncoder {
     private static CompoundTag selectivelyEncodeComponents(DataComponentMap componentChanges) {
@@ -53,14 +52,13 @@ public class NbtCodecEncoder {
         }
     }
 
-    public static CompoundTag encodeFilamentStackSelectively(ItemStack originalStack) {
+    public static CompoundTag encodeFilamentStackSelectively(ItemStack originalStack, ServerPlayer player) {
         DataComponentMap componentChanges = originalStack.getComponents();
         CompoundTag componentsNbt = selectivelyEncodeComponents(componentChanges);
-        
-        PacketContext context = PacketContext.orElseThrow();
-        HolderLookup.Provider lookup = context.orElseThrow(PacketContext.SERVER_INSTANCE).registryAccess();
 
-        ItemStack polymerStack = PolymerItemUtils.createItemStack(originalStack, context, lookup);
+        HolderLookup.Provider lookup = player.level().getServer().registryAccess();
+
+        ItemStack polymerStack = PolymerItemUtils.createItemStack(originalStack, player.getPacketContext(), lookup);
         Identifier polymerItemId = BuiltInRegistries.ITEM.getKey(polymerStack.getItem());
         CompoundTag finalPolymerNbtInput = new CompoundTag();
         finalPolymerNbtInput.putString("id", polymerItemId.toString());

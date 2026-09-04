@@ -4,10 +4,8 @@
   "package": "kr.haruserver.polymer_patch_for_servux.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
-    "MixinPacketByteBuf",
     "MixinServuxLitematicaHandler",
     "MixinServuxTweaksHandler",
-    "MixinServuxEntitiesHandler",
     "MixinServuxHudHandler",
     "MixinServuxStructuresHandler"
   ],

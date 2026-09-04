@@ -30,7 +30,7 @@ dependencies {
     compileOnly "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
     localRuntime "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
-    implementation files("libs/servux-fabric-26.2-0.11.0.jar")
+    implementation files("libs/servux-fabric-26.2-0.11.4.jar")
     implementation include("eu.pb4:polymer-core:0.17.0+26.2-rc-2")
 }
 
